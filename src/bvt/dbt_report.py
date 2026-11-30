@@ -9,7 +9,8 @@
 2. **Rapor** (`daily_report`): son saatlerdeki çağrılarda her testin en güncel sonucu ve son 30 günün fiyat
    anormallikleri (`marts.mart_price_anomalies`) Markdown (`test_report.md`) ve JSON (`test_report.json`) olarak
    yazılır. Varsayılan dizin dbt hedef dizinidir (`DBT_TARGET_PATH`, yoksa `dbt/target`); `BVT_REPORT_DIR` ile
-   değiştirilebilir. Özet sözlüğü Airflow XCom'una döner; alarm (`bvt.alerts`) başarısız testleri `ops.dbt_test_results`'tan okur.
+   değiştirilebilir. Özet sözlüğü Airflow XCom'una döner; alarm (`bvt.alerts`) başarısız testleri
+   `ops.dbt_test_results`'tan okur.
 
 Kullanım:
     python -m bvt.dbt_report                       # veritabanından günlük rapor (son 6 saat + 30 günlük anormallik)
@@ -26,7 +27,7 @@ import os
 import sys
 from collections import Counter
 from dataclasses import asdict, dataclass
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -79,7 +80,7 @@ def target_dir() -> Path:
 
 def _parse_time(value: str) -> datetime:
     parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
 
 def _status(value: str | None) -> str:
@@ -218,7 +219,7 @@ def fetch_anomalies(conn, since: date) -> list[dict] | None:
         conn.rollback()
         return None
     columns = [d.name for d in cur.description]
-    return [dict(zip(columns, row)) for row in cur.fetchall()]
+    return [dict(zip(columns, row, strict=True)) for row in cur.fetchall()]
 
 
 # ------------------------------------------------------------------------------------------------------ rapor
@@ -335,7 +336,7 @@ def daily_report(hours: int = REPORT_WINDOW_HOURS, anomaly_days: int = ANOMALY_D
     Görev testler başarısız olsa da düşmez (rapor her durumda üretilir); özet XCom'a döner."""
     from bvt.db import connect
 
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
     with connect() as conn:
         tests = fetch_latest(conn, now - timedelta(hours=hours))
         anomalies = fetch_anomalies(conn, now.astimezone(TZ).date() - timedelta(days=anomaly_days))

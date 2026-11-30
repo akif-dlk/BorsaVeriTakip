@@ -27,7 +27,7 @@ def _prices(closes, code="THYAO", start=date(2024, 1, 1), volume=None):
 
 def _pearson(x, y):
     mx, my = sum(x) / len(x), sum(y) / len(y)
-    cov = sum((a - mx) * (b - my) for a, b in zip(x, y))
+    cov = sum((a - mx) * (b - my) for a, b in zip(x, y, strict=True))
     return cov / math.sqrt(sum((a - mx) ** 2 for a in x) * sum((b - my) ** 2 for b in y))
 
 
@@ -139,7 +139,7 @@ def test_rolling_correlation_matches_pearson_on_common_days():
     b = _prices([w * (1 + 0.01 * math.cos(i)) for i, w in enumerate(WAVE[:120])], "THYAO")
     b = b.drop(index=[10, 11, 50])  # BIST tatili: ortak günler azalır
     out = rt.rolling_correlations(rt.daily_returns(pd.concat([a, b])), windows=(20, 60))
-    assert set(zip(out.instrument_a, out.instrument_b)) == {("THYAO", "USDTRY")}  # bayt sırası, tek yön
+    assert set(zip(out.instrument_a, out.instrument_b, strict=True)) == {("THYAO", "USDTRY")}  # bayt sırası, tek yön
     ra = rt.daily_returns(a).set_index("price_date").log_return
     rb = rt.daily_returns(b).set_index("price_date").log_return.dropna()
     common = [d for d in rb.index if not math.isnan(ra[d])]

@@ -27,7 +27,7 @@ import subprocess
 import sys
 import threading
 from collections import deque
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 log = logging.getLogger("bvt.dbt_runner")
@@ -153,7 +153,7 @@ def record_test_results(started_at: datetime) -> int:
 
 
 def _build(select: tuple[str, ...]) -> dict:
-    started_at = datetime.now(timezone.utc)
+    started_at = datetime.now(UTC)
     try:
         lines = run_dbt(["build", "--select", *select], timeout=BUILD_TIMEOUT_S)
     finally:

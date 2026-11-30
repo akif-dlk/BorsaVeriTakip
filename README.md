@@ -51,7 +51,18 @@ BVT_TEST_PG=1 python -m pytest -q tests/test_raw_loader_pg.py   # gerçek Postgr
 
 Çekiciler tek istekte toplu indirme yapar, hata/boş yanıtta üstel bekleme ile yeniden dener ve her çalışmayı
 `ops.pipeline_runs` tablosuna kaydeder. Uzun geçmiş yüklemeleri parçalara bölünür; her parça
-ayrı istekle çekilip hemen yüklenir ve parçalar arasında kısa bekleme yapılır. `EVDS_API_KEY` doluysa TCMB gösterge kuru ikinci kaynak olarak eklenir.
+ayrı istekle çekilip hemen yüklenir ve parçalar arasında kısa bekleme yapılır. `EVDS_API_KEY` doluysa TCMB
+gösterge kuru ikinci kaynak olarak eklenir. Bu ortak davranış (toplu indirme, doğrulama kuralları, parçalama,
+çalışma kaydı, CLI seçenekleri) tek yerde, `bvt.fetch_common` modülündedir; çekiciler yalnızca kaynağa özgü
+dönüşümü (sütun eşleme, gram altın hesabı, hacim) içerir.
+
+## Test ve lint
+
+```bash
+pip install -r requirements-dev.txt
+python -m pytest -q                       # birim testleri (DB/ağ gerektirmez; *_pg testleri BVT_TEST_PG=1 ister)
+python -m ruff check src tests airflow    # lint: pycodestyle, pyflakes, import sırası, bugbear, pyupgrade
+```
 
 ## Airflow: günlük orkestrasyon
 

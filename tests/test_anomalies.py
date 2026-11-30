@@ -28,7 +28,7 @@ def wiggle(n: int, base: float = 100.0, amp: float = 0.01) -> list[float]:
 
 
 def kinds(df: pd.DataFrame) -> list[tuple[str, str]]:
-    return list(zip(df.instrument_code, df.anomaly_type))
+    return list(zip(df.instrument_code, df.anomaly_type, strict=True))
 
 
 def test_clean_series_has_no_anomalies():

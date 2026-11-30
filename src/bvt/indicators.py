@@ -50,7 +50,7 @@ def log_returns(close: pd.Series) -> pd.Series:
     prev = close.shift(1)
     valid = (close > 0) & (prev > 0)
     return pd.Series(
-        [math.log(c / p) if ok else math.nan for c, p, ok in zip(close, prev, valid)],
+        [math.log(c / p) if ok else math.nan for c, p, ok in zip(close, prev, valid, strict=True)],
         index=close.index, dtype="float64",
     )
 

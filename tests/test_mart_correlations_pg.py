@@ -33,8 +33,8 @@ def render(model: str) -> str:
 
 def synthetic_prices() -> pd.DataFrame:
     rows = []
-    specs = [("USDTRY", 300, 34.0, 0.0, None), ("THYAO", 280, 250.0, 1.3, 1_000_000), ("XAUTRY_GRAM", 300, 2900.0, 2.1, None),
-             ("XU100", 3, 9500.0, 0.0, None)]
+    specs = [("USDTRY", 300, 34.0, 0.0, None), ("THYAO", 280, 250.0, 1.3, 1_000_000),
+             ("XAUTRY_GRAM", 300, 2900.0, 2.1, None), ("XU100", 3, 9500.0, 0.0, None)]
     for code, n, base, phase, volume in specs:
         day = date(2024, 1, 1)
         for i in range(n):

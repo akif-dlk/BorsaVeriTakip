@@ -15,15 +15,17 @@ import argparse
 import logging
 import os
 import sys
-from datetime import date, timedelta
+from datetime import date
 
 import pandas as pd
 import requests
-import yfinance as yf
+import yfinance as yf  # noqa: F401 - testler `fetch_fx.yf.download`'ı yamalar
 
 from bvt import config
-from bvt.raw_loader import FX_RATES, LoadResult, load_frame
+from bvt import fetch_common as common
+from bvt.fetch_common import FetchError
 from bvt.logging_setup import setup_logging
+from bvt.raw_loader import FX_RATES, LoadResult, load_frame
 from bvt.retry import TRANSIENT_ERRORS, retry
 
 log = logging.getLogger("bvt.fetch_fx")
@@ -35,61 +37,30 @@ EVDS_SERIES = {"USDTRY": "TP.DK.USD.A", "EURTRY": "TP.DK.EUR.A"}
 EVDS_DEFAULT_URL = "https://evds2.tcmb.gov.tr/service/evds/"
 
 
-class FetchError(RuntimeError):
-    """Kaynaktan beklenen veri gelmediğinde fırlatılır (retry'ı tetikler)."""
-
-
 # --------------------------------------------------------------------------- yfinance
-@retry(attempts=4, base_delay=2.0, exceptions=(FetchError, *TRANSIENT_ERRORS))
-def _download_yf(tickers: list[str], start: date, end: date) -> pd.DataFrame:
-    # Tek istekte toplu indirme (rate limit dostu). yfinance'te `end` hariçtir, bu yüzden +1 gün.
-    raw = yf.download(
-        tickers,
-        start=start.isoformat(),
-        end=(end + timedelta(days=1)).isoformat(),
-        interval="1d",
-        group_by="ticker",
-        auto_adjust=False,
-        progress=False,
-        threads=False,
-    )
-    if raw is None or raw.empty:
-        raise FetchError(f"yfinance boş veri döndü: {tickers}")
-    return raw
-
-
 def parse_yf_frame(raw: pd.DataFrame, pairs: dict[str, str]) -> pd.DataFrame:
     """yf.download çıktısını (ticker, alan) MultiIndex sütunlarından uzun biçime çevirir."""
     frames = []
     for pair, ticker in pairs.items():
-        if isinstance(raw.columns, pd.MultiIndex):
-            if ticker not in raw.columns.get_level_values(0):
-                log.warning("%s (%s) yanıtta yok", pair, ticker)
-                continue
-            sub = raw[ticker]
-        else:  # tek ticker, düz sütunlar
-            sub = raw
-        sub = sub.rename(columns=str.lower)
+        sub = common.ticker_frame(raw, ticker)
+        if sub is None:
+            log.warning("%s (%s) yanıtta yok", pair, ticker)
+            continue
         out = pd.DataFrame(
             {
                 "pair": pair,
                 "rate_date": pd.to_datetime(sub.index).date,
                 "source": "yfinance",
-                "open": sub.get("open"),
-                "high": sub.get("high"),
-                "low": sub.get("low"),
-                "close": sub.get("close"),
+                **{c: sub.get(c) for c in common.OHLC},
             }
         )
         frames.append(out.reset_index(drop=True))
-    if not frames:
-        return pd.DataFrame(columns=COLUMNS)
-    return pd.concat(frames, ignore_index=True)[COLUMNS]
+    return common.concat_or_empty(frames, COLUMNS)[COLUMNS]
 
 
 def fetch_yfinance(start: date, end: date, pairs: dict[str, str] | None = None) -> pd.DataFrame:
     pairs = pairs or config.FX_PAIRS
-    df = clean(parse_yf_frame(_download_yf(list(pairs.values()), start, end), pairs))
+    df = clean(parse_yf_frame(common.download_daily(list(pairs.values()), start, end), pairs))
     missing = set(pairs) - set(df["pair"])
     if missing:
         # Hafta sonu/tatil aralığında boş gelmesi normal; tamamen boşsa yine de uyar.
@@ -136,23 +107,9 @@ def fetch_evds(start: date, end: date, api_key: str) -> pd.DataFrame:
 
 # --------------------------------------------------------------------------- doğrulama
 def clean(df: pd.DataFrame) -> pd.DataFrame:
-    """Geçersiz satırları atar: boş/pozitif olmayan kapanış, tekrar eden (pair, tarih, kaynak)."""
-    if df.empty:
-        return df
-    df = df.copy()
-    for col in ("open", "high", "low", "close"):
-        df[col] = pd.to_numeric(df[col], errors="coerce").round(6)
-    bad = df["close"].isna() | (df["close"] <= 0)
-    if bad.any():
-        log.info("%d geçersiz satır atıldı (boş/negatif kapanış)", int(bad.sum()))
-    df = df[~bad]
-    inverted = df["high"].notna() & df["low"].notna() & (df["high"] < df["low"])
-    if inverted.any():
-        log.warning("%d satırda high < low; OHLC alanları boşaltıldı", int(inverted.sum()))
-        df.loc[inverted, ["open", "high", "low"]] = None
-    df = df.drop_duplicates(subset=["pair", "rate_date", "source"], keep="last")
-    df = df.astype(object).where(df.notna(), None)  # NaN -> None (SQL NULL)
-    return df.sort_values(["source", "pair", "rate_date"]).reset_index(drop=True)
+    """Geçersiz satırları atar (ortak kurallar: bvt.fetch_common.clean_ohlc)."""
+    return common.clean_ohlc(df, ["pair", "rate_date", "source"], sort_by=["source", "pair", "rate_date"],
+                             logger=log)
 
 
 # --------------------------------------------------------------------------- yükleme
@@ -172,8 +129,7 @@ def fetch_all(start: date, end: date, evds_key: str | None = None) -> pd.DataFra
             frames.append(fetch_evds(start, end, evds_key))
         except Exception as exc:  # noqa: BLE001 - opsiyonel kaynak
             log.warning("EVDS atlandı: %s", exc)
-    frames = [f for f in frames if not f.empty]
-    return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame(columns=COLUMNS)
+    return common.concat_or_empty(frames, COLUMNS)
 
 
 def run(start: date, end: date, dry_run: bool = False) -> int:
@@ -184,31 +140,15 @@ def run(start: date, end: date, dry_run: bool = False) -> int:
         print(df.to_string(index=False))
         return len(df)
 
-    from bvt.db import connect, finish_run, start_run
-
-    with connect() as conn:
-        run_id = start_run(conn, "fx", start, end)
-        try:
-            result = load(conn, df)
-        except Exception as exc:
-            conn.rollback()
-            finish_run(conn, run_id, "failed", error=str(exc)[:1000])
-            raise
-        finish_run(conn, run_id, "success", result)
+    result = common.tracked_load("fx", FX_RATES, start, end, [df])
     log.info("raw.fx_rates: %s", result)
     return result.total
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description="USD/TRY ve EUR/TRY günlük kurlarını çeker.")
-    p.add_argument("--start", type=date.fromisoformat, help="YYYY-MM-DD (varsayılan: bugün - days)")
-    p.add_argument("--end", type=date.fromisoformat, default=date.today(), help="YYYY-MM-DD (dahil)")
-    p.add_argument("--days", type=int, default=30, help="--start verilmezse geriye kaç gün")
-    p.add_argument("--dry-run", action="store_true", help="DB'ye yazma, sadece yazdır")
-    args = p.parse_args(argv)
-    if args.start is None:
-        args.start = args.end - timedelta(days=args.days)
-    return args
+    common.add_window_args(p)
+    return common.resolve_window(p, p.parse_args(argv))
 
 
 def main(argv: list[str] | None = None) -> int:

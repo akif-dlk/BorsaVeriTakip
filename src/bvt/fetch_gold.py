@@ -25,18 +25,17 @@ from collections.abc import Iterator
 from datetime import date, timedelta
 
 import pandas as pd
-import yfinance as yf
+import yfinance as yf  # noqa: F401 - testler `fetch_gold.yf.download`'ı yamalar
 
 from bvt import config
-from bvt.fetch_stocks import chunk_ranges
-from bvt.raw_loader import GOLD_PRICES, LoadResult, load_frame
+from bvt import fetch_common as common
+from bvt.fetch_common import CHUNK_DAYS, CHUNK_PAUSE, OHLC, FetchError  # noqa: F401 - geriye dönük uyumlu API
 from bvt.logging_setup import setup_logging
-from bvt.retry import TRANSIENT_ERRORS, retry
+from bvt.raw_loader import GOLD_PRICES, LoadResult, load_frame
 
 log = logging.getLogger("bvt.fetch_gold")
 
 COLUMNS = list(GOLD_PRICES.columns)
-OHLC = ["open", "high", "low", "close"]
 
 OUNCE, GRAM = config.GOLD_INSTRUMENTS  # XAUUSD_OZ, XAUTRY_GRAM
 USDTRY_TICKER = config.FX_PAIRS["USDTRY"]
@@ -46,46 +45,16 @@ FX_MAX_STALE_DAYS = 4
 # Aralık başındaki ons satırları için kur bulunabilsin diye geriye ek çekim
 FX_LOOKBACK_DAYS = 7
 
-CHUNK_DAYS = 365
-CHUNK_PAUSE = 1.5
-
-
-class FetchError(RuntimeError):
-    """Kaynaktan beklenen veri gelmediğinde fırlatılır (retry'ı tetikler)."""
-
 
 # --------------------------------------------------------------------------- yfinance
-@retry(attempts=4, base_delay=2.0, exceptions=(FetchError, *TRANSIENT_ERRORS))
-def _download_yf(tickers: list[str], start: date, end: date) -> pd.DataFrame:
-    # yfinance'te `end` hariçtir, bu yüzden +1 gün.
-    raw = yf.download(
-        tickers,
-        start=start.isoformat(),
-        end=(end + timedelta(days=1)).isoformat(),
-        interval="1d",
-        group_by="ticker",
-        auto_adjust=False,
-        actions=False,
-        progress=False,
-        threads=False,
-    )
-    if raw is None or raw.empty:
-        raise FetchError(f"yfinance boş veri döndü: {tickers}")
-    return raw
-
-
 def extract_ticker(raw: pd.DataFrame, ticker: str) -> pd.DataFrame:
     """Toplu yanıttan tek ticker'ın OHLC'sini tarih (tz'siz, gün başı) indeksli olarak çıkarır.
 
     Ticker yanıtta yoksa veya hiç geçerli kapanışı yoksa boş DataFrame döner.
     """
-    if isinstance(raw.columns, pd.MultiIndex):
-        if ticker not in raw.columns.get_level_values(0):
-            return pd.DataFrame(columns=OHLC, index=pd.DatetimeIndex([]), dtype=float)
-        sub = raw[ticker]
-    else:  # tek ticker, düz sütunlar
-        sub = raw
-    sub = sub.rename(columns=lambda c: str(c).lower().replace(" ", "_"))
+    sub = common.ticker_frame(raw, ticker)
+    if sub is None:
+        return pd.DataFrame(columns=OHLC, index=pd.DatetimeIndex([]), dtype=float)
     out = pd.DataFrame({c: pd.to_numeric(sub[c], errors="coerce") if c in sub else float("nan") for c in OHLC},
                        index=sub.index)
     idx = pd.DatetimeIndex(pd.to_datetime(out.index))
@@ -148,28 +117,9 @@ def build_rows(ounce: pd.DataFrame, usdtry: pd.Series, start: date, end: date) -
 
 
 def clean(df: pd.DataFrame) -> pd.DataFrame:
-    """Geçersiz satırları atar ve tipleri DB'ye hazırlar (döviz/hisse çekicileriyle aynı kurallar).
-
-    - Boş/pozitif olmayan kapanış: satır atılır.
-    - high < low: OHLC alanları boşaltılır, kapanış korunur.
-    - Tekrar eden (enstrüman, tarih, kaynak): sonuncusu kalır.
-    """
-    if df.empty:
-        return df
-    df = df.copy()
-    for col in [*OHLC, "usdtry"]:
-        df[col] = pd.to_numeric(df[col], errors="coerce").round(6)
-    bad = df["close"].isna() | (df["close"] <= 0)
-    if bad.any():
-        log.info("%d geçersiz satır atıldı (boş/negatif kapanış)", int(bad.sum()))
-    df = df[~bad]
-    inverted = df["high"].notna() & df["low"].notna() & (df["high"] < df["low"])
-    if inverted.any():
-        log.warning("%d satırda high < low; OHLC alanları boşaltıldı", int(inverted.sum()))
-        df.loc[inverted, ["open", "high", "low"]] = None
-    df = df.drop_duplicates(subset=["instrument", "price_date", "source"], keep="last")
-    df = df.astype(object).where(df.notna(), None)  # NaN -> None (SQL NULL)
-    return df.sort_values(["instrument", "price_date"]).reset_index(drop=True)
+    """Geçersiz satırları atar ve tipleri DB'ye hazırlar (ortak kurallar: bvt.fetch_common.clean_ohlc)."""
+    return common.clean_ohlc(df, ["instrument", "price_date", "source"], numeric=[*OHLC, "usdtry"],
+                             sort_by=["instrument", "price_date"], logger=log)
 
 
 def fetch_range(start: date, end: date) -> pd.DataFrame:
@@ -179,7 +129,7 @@ def fetch_range(start: date, end: date) -> pd.DataFrame:
     """
     if start > end:
         raise ValueError(f"start ({start}) end'den ({end}) sonra olamaz")
-    raw = _download_yf([config.GOLD_OUNCE, USDTRY_TICKER], start - timedelta(days=FX_LOOKBACK_DAYS), end)
+    raw = common.download_daily([config.GOLD_OUNCE, USDTRY_TICKER], start - timedelta(days=FX_LOOKBACK_DAYS), end)
     ounce = extract_ticker(raw, config.GOLD_OUNCE)
     ounce = ounce[(ounce.index >= pd.Timestamp(start)) & (ounce.index <= pd.Timestamp(end))]
     if ounce.empty:
@@ -200,58 +150,22 @@ def load(conn, df: pd.DataFrame) -> LoadResult:
 def iter_chunks(start: date, end: date, chunk_days: int = CHUNK_DAYS, pause: float = CHUNK_PAUSE,
                 sleep=time.sleep) -> Iterator[pd.DataFrame]:
     """Her parçayı çekip temiz DataFrame olarak verir. Kısa ve tamamen boş parça (hafta sonu/tatil) atlanır."""
-    for i, (s, e) in enumerate(chunk_ranges(start, end, chunk_days)):
-        if i and pause:
-            sleep(pause)
-        try:
-            df = fetch_range(s, e)
-        except FetchError as exc:
-            if (e - s).days < 7:
-                log.info("%s..%s: işlem günü yok, atlandı (%s)", s, e, exc)
-                continue
-            raise
-        log.info("%s..%s: %d satır", s, e, len(df))
-        yield df
+    return common.iter_chunks(start, end, fetch_range, chunk_days, pause, sleep, logger=log)
 
 
 def run(start: date, end: date, dry_run: bool = False, chunk_days: int = CHUNK_DAYS) -> int:
+    chunks = iter_chunks(start, end, chunk_days)
     if dry_run:
-        frames = [df for df in iter_chunks(start, end, chunk_days) if not df.empty]
-        df = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame(columns=COLUMNS)
-        print(df.to_string(index=False))
-        log.info("%d satır (dry-run): %s", len(df), df.groupby("instrument").size().to_dict() if len(df) else {})
-        return len(df)
-
-    from bvt.db import connect, finish_run, start_run
-
-    total = LoadResult()
-    with connect() as conn:
-        run_id = start_run(conn, "gold", start, end)
-        try:
-            for df in iter_chunks(start, end, chunk_days):
-                total += load(conn, df)
-        except Exception as exc:
-            conn.rollback()
-            finish_run(conn, run_id, "failed", total, error=str(exc)[:1000])
-            raise
-        finish_run(conn, run_id, "success", total)
+        return common.print_dry_run(common.concat_or_empty(chunks, COLUMNS), "instrument", log)
+    total = common.tracked_load("gold", GOLD_PRICES, start, end, chunks)
     log.info("raw.gold_prices: %s", total)
     return total.total
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description="Ons altın (USD) ve gram altın (TRY) günlük fiyatlarını çeker.")
-    p.add_argument("--start", type=date.fromisoformat, help="YYYY-MM-DD (varsayılan: bugün - days)")
-    p.add_argument("--end", type=date.fromisoformat, default=date.today(), help="YYYY-MM-DD (dahil)")
-    p.add_argument("--days", type=int, default=30, help="--start verilmezse geriye kaç gün")
-    p.add_argument("--chunk-days", type=int, default=CHUNK_DAYS, help="Geçmiş yüklemede istek başına gün sayısı")
-    p.add_argument("--dry-run", action="store_true", help="DB'ye yazma, sadece yazdır")
-    args = p.parse_args(argv)
-    if args.start is None:
-        args.start = args.end - timedelta(days=args.days)
-    if args.start > args.end:
-        p.error(f"--start ({args.start}) --end'den ({args.end}) sonra olamaz")
-    return args
+    common.add_window_args(p, chunk_days=CHUNK_DAYS)
+    return common.resolve_window(p, p.parse_args(argv))
 
 
 def main(argv: list[str] | None = None) -> int:

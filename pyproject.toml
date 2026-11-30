@@ -10,3 +10,10 @@ testpaths = ["tests"]
 [tool.ruff]
 line-length = 120
 src = ["src", "tests"]
+
+[tool.ruff.lint]
+# pycodestyle, pyflakes, import sırası, bugbear (olası hatalar), pyupgrade
+select = ["E", "F", "I", "B", "UP"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["bvt"]

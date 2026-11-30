@@ -1,6 +1,7 @@
 """bvt.dbt_runner: komut kurulumu, çıktı özeti ve hata davranışı (dbt'nin kendisi çalıştırılmaz)."""
 import subprocess
 import sys
+from datetime import UTC
 
 import pytest
 
@@ -155,6 +156,6 @@ def test_record_test_results_never_raises(monkeypatch):
         raise RuntimeError("veritabanı yok")
 
     monkeypatch.setattr(bvt.dbt_report, "record_latest", broken)
-    from datetime import datetime, timezone
+    from datetime import datetime
 
-    assert dbt_runner.record_test_results(datetime.now(timezone.utc)) == 0
+    assert dbt_runner.record_test_results(datetime.now(UTC)) == 0

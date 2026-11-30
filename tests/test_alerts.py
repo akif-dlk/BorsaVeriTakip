@@ -1,7 +1,7 @@
-"""bvt.alerts birim testleri: bayatlık hesabı, mesaj, kanallar (sahte HTTP/SMTP), tekrar önleme, Airflow geri çağırma."""
+"""bvt.alerts birim testleri: bayatlık, mesaj, kanallar (sahte HTTP/SMTP), tekrar önleme, Airflow geri çağırma."""
 import smtplib
 from contextlib import contextmanager
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from types import SimpleNamespace
 
 import pytest
@@ -277,7 +277,7 @@ class FakeAlertConn:
         pass
 
 
-NOW = datetime(2026, 11, 27, 17, 0, tzinfo=timezone.utc)
+NOW = datetime(2026, 11, 27, 17, 0, tzinfo=UTC)
 
 
 def test_send_with_dedup_sends_and_records():
@@ -343,7 +343,7 @@ def fake_db(monkeypatch):
 def test_check_and_alert_clean(fake_db, monkeypatch):
     monkeypatch.setattr(alerts, "collect_problems", lambda conn, ref, now: [])
     notifier = StubNotifier("telegram")
-    result = alerts.check_and_alert(datetime(2026, 11, 27, 16, 30, tzinfo=timezone.utc), [notifier], NOW)
+    result = alerts.check_and_alert(datetime(2026, 11, 27, 16, 30, tzinfo=UTC), [notifier], NOW)
     assert result == {"ref_date": "2026-11-27", "problems": 0, "errors": 0, "warnings": 0, "status": "ok"}
     assert notifier.sent == []
 
@@ -358,7 +358,7 @@ def test_check_and_alert_sends_digest(fake_db, monkeypatch):
     monkeypatch.setattr(alerts, "collect_problems", collect)
     notifier = StubNotifier("telegram")
     # 21:30 UTC Cuma = 00:30 Cumartesi İstanbul: referans gün piyasa saat dilimine göre hesaplanır
-    result = alerts.check_and_alert(datetime(2026, 11, 27, 21, 30, tzinfo=timezone.utc), [notifier], NOW, cooldown=12)
+    result = alerts.check_and_alert(datetime(2026, 11, 27, 21, 30, tzinfo=UTC), [notifier], NOW, cooldown=12)
     assert seen["ref"] == date(2026, 11, 28)
     assert result["status"] == "sent" and result["errors"] == 1 and result["warnings"] == 1
     alert = notifier.sent[0]
@@ -442,7 +442,10 @@ def test_collect_problems_without_schema():
 # ------------------------------------------------------------------------------------------ Airflow geri çağırma
 
 
-def airflow_context(exc=ValueError("dbt build başarısız (çıkış 1)")):
+DBT_FAILURE = ValueError("dbt build başarısız (çıkış 1)")
+
+
+def airflow_context(exc=DBT_FAILURE):
     ti = SimpleNamespace(dag_id="bvt_daily_prices", task_id="dbt_build_marts", try_number=3, max_tries=2,
                          log_url="http://localhost:8080/log?x=1")
     return {"task_instance": ti, "run_id": "scheduled__2026-11-26T16:30:00+00:00", "exception": exc}

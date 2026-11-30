@@ -3,10 +3,10 @@ from datetime import date
 import numpy as np
 import pandas as pd
 import pytest
-from conftest import FakeConn
 
 from bvt import raw_loader
 from bvt.raw_loader import FX_RATES, GOLD_PRICES, RAW_TABLES, STOCK_PRICES, LoadResult
+from conftest import FakeConn
 
 
 def _fx_row(d, close, pair="USDTRY", source="yfinance"):

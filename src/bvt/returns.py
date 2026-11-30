@@ -85,7 +85,7 @@ def daily_returns(prices: pd.DataFrame) -> pd.DataFrame:
         g["prev_price_date"] = [None, *g["price_date"].iloc[:-1]] if len(g) else []
         g["days_since_prev"] = pd.array(
             [None if p is None else (_as_date(d) - _as_date(p)).days
-             for d, p in zip(g["price_date"], g["prev_price_date"])], dtype="Int64")
+             for d, p in zip(g["price_date"], g["prev_price_date"], strict=True)], dtype="Int64")
         g["simple_return"] = (close / prev - 1).where((close > 0) & (prev > 0))
         g["log_return"] = log_returns(close)
         first = close.iloc[0]
@@ -133,7 +133,7 @@ def period_summary(returns: pd.DataFrame, today: date | None = None) -> pd.DataF
         valid = (agg["last_close"] > 0) & (agg["prev_period_close"] > 0)
         ratio = agg["last_close"] / agg["prev_period_close"]
         agg["period_return"] = (ratio - 1).where(valid)
-        agg["period_log_return"] = [math.log(r) if ok else math.nan for r, ok in zip(ratio, valid)]
+        agg["period_log_return"] = [math.log(r) if ok else math.nan for r, ok in zip(ratio, valid, strict=True)]
         agg["volatility"] = (agg["return_std"] * math.sqrt(TRADING_DAYS_PER_YEAR)).where(agg["n_returns"] >= 2)
         agg["is_complete"] = [e < today for e in agg["period_end_date"]]
         frames.append(agg[list(PERIOD_COLUMNS)])

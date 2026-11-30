@@ -1,6 +1,6 @@
 import sys
 import types
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 
 import pytest
 
@@ -20,8 +20,8 @@ def test_heavy_modules_not_imported_at_module_level():
 
 def test_market_date_converts_utc_to_istanbul():
     # 21:30 UTC = ertesi gün 00:30 İstanbul
-    assert pipeline.market_date(datetime(2026, 11, 17, 21, 30, tzinfo=timezone.utc)) == date(2026, 11, 18)
-    assert pipeline.market_date(datetime(2026, 11, 17, 16, 30, tzinfo=timezone.utc)) == date(2026, 11, 17)
+    assert pipeline.market_date(datetime(2026, 11, 17, 21, 30, tzinfo=UTC)) == date(2026, 11, 18)
+    assert pipeline.market_date(datetime(2026, 11, 17, 16, 30, tzinfo=UTC)) == date(2026, 11, 17)
 
 
 def test_market_date_naive_is_utc_and_date_passthrough():
@@ -73,7 +73,7 @@ def test_run_source_rejects_unknown_and_inverted(fake_fetchers):
 
 
 def test_run_daily_returns_xcom_summary(fake_fetchers):
-    out = pipeline.run_daily("stocks", datetime(2026, 11, 18, 16, 30, tzinfo=timezone.utc), lookback=2)
+    out = pipeline.run_daily("stocks", datetime(2026, 11, 18, 16, 30, tzinfo=UTC), lookback=2)
     assert out == {"source": "stocks", "start": "2026-11-16", "end": "2026-11-18", "rows": 42}
 
 
@@ -141,7 +141,7 @@ def test_check_gaps_summary(monkeypatch):
 
     monkeypatch.setattr(gaps, "check", fake_check)
     monkeypatch.delenv("BVT_GAP_CHECK_DAYS", raising=False)
-    out = pipeline.check_gaps(datetime(2026, 11, 18, 16, 30, tzinfo=timezone.utc))
+    out = pipeline.check_gaps(datetime(2026, 11, 18, 16, 30, tzinfo=UTC))
     assert calls == {"sources": list(pipeline.SOURCES), "start": date(2026, 10, 19), "end": date(2026, 11, 18)}
     assert out["stocks"]["missing"] == 1 and out["fx"]["missing"] == 0 and out["end"] == "2026-11-18"
     monkeypatch.setenv("BVT_GAP_CHECK_DAYS", "5")

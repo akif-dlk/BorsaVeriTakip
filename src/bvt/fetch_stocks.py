@@ -17,28 +17,22 @@ import logging
 import sys
 import time
 from collections.abc import Iterator
-from datetime import date, timedelta
+from datetime import date
 
 import pandas as pd
-import yfinance as yf
+import yfinance as yf  # noqa: F401 - testler `fetch_stocks.yf.download`'ı yamalar
 
 from bvt import config, dates
-from bvt.raw_loader import STOCK_PRICES, LoadResult, load_frame
+from bvt import fetch_common as common
+from bvt.fetch_common import CHUNK_DAYS, CHUNK_PAUSE, FetchError  # noqa: F401 - geriye dönük uyumlu API
 from bvt.logging_setup import setup_logging
-from bvt.retry import TRANSIENT_ERRORS, retry
+from bvt.raw_loader import STOCK_PRICES, LoadResult, load_frame
 
 log = logging.getLogger("bvt.fetch_stocks")
 
 COLUMNS = list(STOCK_PRICES.columns)
 PRICE_COLUMNS = ["open", "high", "low", "close", "adj_close"]
-
-# Backfill parça boyutu ve parçalar arası bekleme (sn)
-CHUNK_DAYS = 365
-CHUNK_PAUSE = 1.5
-
-
-class FetchError(RuntimeError):
-    """Kaynaktan beklenen veri gelmediğinde fırlatılır (retry'ı tetikler)."""
+KEY = ["symbol", "price_date", "source"]
 
 
 def symbol_of(ticker: str) -> str:
@@ -65,93 +59,50 @@ def select_tickers(symbols: list[str] | None) -> dict[str, str]:
 
 
 # --------------------------------------------------------------------------- yfinance
-@retry(attempts=4, base_delay=2.0, exceptions=(FetchError, *TRANSIENT_ERRORS))
-def _download_yf(tickers: list[str], start: date, end: date) -> pd.DataFrame:
-    # yfinance'te `end` hariçtir, bu yüzden +1 gün.
-    raw = yf.download(
-        tickers,
-        start=start.isoformat(),
-        end=(end + timedelta(days=1)).isoformat(),
-        interval="1d",
-        group_by="ticker",
-        auto_adjust=False,  # hem ham close hem adj_close gelsin
-        actions=False,
-        progress=False,
-        threads=False,
-    )
-    if raw is None or raw.empty:
-        raise FetchError(f"yfinance boş veri döndü: {tickers}")
-    return raw
-
-
 def parse_yf_frame(raw: pd.DataFrame, tickers: dict[str, str]) -> pd.DataFrame:
     """yf.download çıktısını (ticker, alan) MultiIndex sütunlarından uzun biçime çevirir."""
     frames = []
     for symbol, ticker in tickers.items():
-        if isinstance(raw.columns, pd.MultiIndex):
-            if ticker not in raw.columns.get_level_values(0):
-                log.warning("%s (%s) yanıtta yok", symbol, ticker)
-                continue
-            sub = raw[ticker]
-        else:  # tek ticker, düz sütunlar
-            sub = raw
-        sub = sub.rename(columns=lambda c: str(c).lower().replace(" ", "_"))
+        sub = common.ticker_frame(raw, ticker)
+        if sub is None:
+            log.warning("%s (%s) yanıtta yok", symbol, ticker)
+            continue
         out = pd.DataFrame(
             {
                 "symbol": symbol,
                 "price_date": pd.to_datetime(sub.index).date,
                 "source": "yfinance",
-                "open": sub.get("open"),
-                "high": sub.get("high"),
-                "low": sub.get("low"),
-                "close": sub.get("close"),
-                "adj_close": sub.get("adj_close"),
-                "volume": sub.get("volume"),
+                **{c: sub.get(c) for c in [*PRICE_COLUMNS, "volume"]},
             }
         )
         frames.append(out.reset_index(drop=True))
-    if not frames:
-        return pd.DataFrame(columns=COLUMNS)
-    return pd.concat(frames, ignore_index=True)[COLUMNS]
+    return common.concat_or_empty(frames, COLUMNS)[COLUMNS]
 
 
 def clean(df: pd.DataFrame) -> pd.DataFrame:
     """Geçersiz satırları atar ve tipleri DB'ye hazırlar.
 
-    - Boş/pozitif olmayan kapanış: satır atılır (yfinance işlem olmayan günlerde NaN satır döndürebilir).
-    - high < low: OHLC alanları boşaltılır, kapanış korunur.
-    - Negatif hacim: NULL yapılır.
-    - Tekrar eden (symbol, tarih, kaynak): sonuncusu kalır.
+    Ortak kurallar `bvt.fetch_common.clean_ohlc`'dedir (boş/negatif kapanış, high < low, tekrar).
+    Hisseye özgü: negatif hacim NULL yapılır, hacim BIGINT için Python int'e çevrilir.
     """
     if df.empty:
         return df
     df = df.copy()
-    for col in PRICE_COLUMNS:
-        df[col] = pd.to_numeric(df[col], errors="coerce").round(6)
     df["volume"] = pd.to_numeric(df["volume"], errors="coerce")
-    bad = df["close"].isna() | (df["close"] <= 0)
-    if bad.any():
-        log.info("%d geçersiz satır atıldı (boş/negatif kapanış)", int(bad.sum()))
-    df = df[~bad]
-    inverted = df["high"].notna() & df["low"].notna() & (df["high"] < df["low"])
-    if inverted.any():
-        log.warning("%d satırda high < low; OHLC alanları boşaltıldı", int(inverted.sum()))
-        df.loc[inverted, ["open", "high", "low"]] = None
     neg_vol = df["volume"] < 0
     if neg_vol.any():
         log.warning("%d satırda negatif hacim; NULL yapıldı", int(neg_vol.sum()))
         df.loc[neg_vol, "volume"] = None
-    df = df.drop_duplicates(subset=["symbol", "price_date", "source"], keep="last")
-    df = df.astype(object).where(df.notna(), None)  # NaN -> None (SQL NULL)
-    # BIGINT için Python int; object dtype korunmazsa pandas None'ı tekrar NaN'a çevirir.
+    df = common.clean_ohlc(df, KEY, numeric=PRICE_COLUMNS, sort_by=["source", "symbol", "price_date"], logger=log)
+    # object dtype korunmazsa pandas None'ı tekrar NaN'a çevirir.
     df["volume"] = pd.Series([None if v is None else int(v) for v in df["volume"]], index=df.index, dtype=object)
-    return df.sort_values(["source", "symbol", "price_date"]).reset_index(drop=True)
+    return df
 
 
 def fetch_range(start: date, end: date, tickers: dict[str, str] | None = None) -> pd.DataFrame:
     """Tek toplu istekle [start, end] aralığını çeker ve temizler."""
     tickers = tickers or default_tickers()
-    df = clean(parse_yf_frame(_download_yf(list(tickers.values()), start, end), tickers))
+    df = clean(parse_yf_frame(common.download_daily(list(tickers.values()), start, end), tickers))
     missing = set(tickers) - set(df["symbol"]) if not df.empty else set(tickers)
     if missing:
         log.warning("yfinance: %s için %s..%s aralığında veri yok", sorted(missing), start, end)
@@ -172,63 +123,27 @@ def load(conn, df: pd.DataFrame) -> LoadResult:
 # --------------------------------------------------------------------------- orkestrasyon
 def iter_chunks(start: date, end: date, tickers: dict[str, str], chunk_days: int = CHUNK_DAYS,
                 pause: float = CHUNK_PAUSE, sleep=time.sleep) -> Iterator[pd.DataFrame]:
-    """Her parçayı çekip temiz DataFrame olarak verir. Tamamen boş parça (ör. tatil haftası) atlanır."""
-    for i, (s, e) in enumerate(chunk_ranges(start, end, chunk_days)):
-        if i and pause:
-            sleep(pause)
-        try:
-            df = fetch_range(s, e, tickers)
-        except FetchError as exc:
-            # Kısa aralıkta (hafta sonu/tatil) hiç işlem olmaması normaldir; uzun aralıkta ise gerçek hata.
-            if (e - s).days < 7:
-                log.info("%s..%s: işlem günü yok, atlandı (%s)", s, e, exc)
-                continue
-            raise
-        log.info("%s..%s: %d satır", s, e, len(df))
-        yield df
+    """Her parçayı çekip temiz DataFrame olarak verir. Tamamen boş kısa parça (ör. tatil haftası) atlanır."""
+    return common.iter_chunks(start, end, lambda s, e: fetch_range(s, e, tickers), chunk_days, pause, sleep,
+                              logger=log)
 
 
 def run(start: date, end: date, symbols: list[str] | None = None, dry_run: bool = False,
         chunk_days: int = CHUNK_DAYS) -> int:
     tickers = select_tickers(symbols)
+    chunks = iter_chunks(start, end, tickers, chunk_days)
     if dry_run:
-        frames = [df for df in iter_chunks(start, end, tickers, chunk_days) if not df.empty]
-        df = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame(columns=COLUMNS)
-        print(df.to_string(index=False))
-        log.info("%d satır (dry-run): %s", len(df), df.groupby("symbol").size().to_dict() if len(df) else {})
-        return len(df)
-
-    from bvt.db import connect, finish_run, start_run
-
-    total = LoadResult()
-    with connect() as conn:
-        run_id = start_run(conn, "stocks", start, end)
-        try:
-            for df in iter_chunks(start, end, tickers, chunk_days):
-                total += load(conn, df)
-        except Exception as exc:
-            conn.rollback()
-            finish_run(conn, run_id, "failed", total, error=str(exc)[:1000])
-            raise
-        finish_run(conn, run_id, "success", total)
+        return common.print_dry_run(common.concat_or_empty(chunks, COLUMNS), "symbol", log)
+    total = common.tracked_load("stocks", STOCK_PRICES, start, end, chunks)
     log.info("raw.stock_prices: %s (%d sembol)", total, len(tickers))
     return total.total
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description="BIST hisseleri ve BIST 100 günlük fiyatlarını çeker.")
-    p.add_argument("--start", type=date.fromisoformat, help="YYYY-MM-DD (varsayılan: bugün - days)")
-    p.add_argument("--end", type=date.fromisoformat, default=date.today(), help="YYYY-MM-DD (dahil)")
-    p.add_argument("--days", type=int, default=30, help="--start verilmezse geriye kaç gün")
+    common.add_window_args(p, chunk_days=CHUNK_DAYS)
     p.add_argument("--symbols", nargs="+", help="Yalnızca bu semboller (ör. THYAO XU100); varsayılan: hepsi")
-    p.add_argument("--chunk-days", type=int, default=CHUNK_DAYS, help="Geçmiş yüklemede istek başına gün sayısı")
-    p.add_argument("--dry-run", action="store_true", help="DB'ye yazma, sadece yazdır")
-    args = p.parse_args(argv)
-    if args.start is None:
-        args.start = args.end - timedelta(days=args.days)
-    if args.start > args.end:
-        p.error(f"--start ({args.start}) --end'den ({args.end}) sonra olamaz")
-    return args
+    return common.resolve_window(p, p.parse_args(argv))
 
 
 def main(argv: list[str] | None = None) -> int:

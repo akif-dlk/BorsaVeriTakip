@@ -16,7 +16,7 @@
 - [x] Gün 11: Getiriler, haftalık/aylık özet → `mart_correlations`
 - [x] Gün 12: dbt testleri, anormal fiyat tespiti → `mart_price_anomalies`, test raporu
 - [x] Gün 13: Telegram/e-posta alarmı → `bvt.alerts`, `check_alerts` görevi, `ops.alerts`
-- [ ] Gün 14: Refactor, birim testleri
+- [x] Gün 14: Refactor (`fetch_common`), ruff lint kuralları, birim testleri
 
 ## Hafta 3: Streaming, API, UI
 - [ ] Gün 15: Redpanda + producer

@@ -116,7 +116,7 @@ def test_gram_gold_singular_test(conn):
     """, {"ounce": ounce, "gram": gram, "usdtry": usdtry, "wrong": gram * 1.02})
     with conn.cursor() as cur:
         failing = _query(cur, render(DBT / "tests" / "assert_gram_gold_matches_ounce.sql"))
-    assert dict(zip(failing.price_date.astype(str), failing.problem)) == {"2026-11-03": "mismatch",
+    assert dict(zip(failing.price_date.astype(str), failing.problem, strict=True)) == {"2026-11-03": "mismatch",
                                                                           "2026-11-04": "ounce_missing"}
 
 

@@ -1,6 +1,6 @@
 """bvt.dbt_report: run_results.json ayrıştırma, kayıt, Markdown/JSON rapor (dbt ve PostgreSQL gerekmez)."""
 import json
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
@@ -50,7 +50,7 @@ NODES = {
 def test_load_run_results_keeps_only_tests_and_enriches_from_manifest(tmp_path):
     run = rep.load_run_results(write_target(tmp_path, RESULTS, NODES))
     assert run.invocation_id == "inv-1"
-    assert run.generated_at == datetime(2026, 11, 26, 16, 45, 12, 123456, tzinfo=timezone.utc)
+    assert run.generated_at == datetime(2026, 11, 26, 16, 45, 12, 123456, tzinfo=UTC)
     by_name = {t.test_name: t for t in run.tests}
     assert len(run.tests) == 4  # model sonucu atlandı
     t = by_name["not_null_fact_daily_prices_close"]
@@ -128,7 +128,7 @@ def test_record_latest_skips_stale_or_missing_results(tmp_path, monkeypatch):
     monkeypatch.setattr(bvt.db, "connect", lambda: pytest.fail("bağlanmamalıydı"))
     assert rep.record_latest(target=tmp_path) == 0  # dosya yok
     write_target(tmp_path, RESULTS, NODES)
-    later = datetime(2026, 11, 26, 17, 0, tzinfo=timezone.utc)
+    later = datetime(2026, 11, 26, 17, 0, tzinfo=UTC)
     assert rep.record_latest(started_after=later, target=tmp_path) == 0  # önceki çağrının dosyası
 
 
@@ -140,7 +140,7 @@ def test_record_latest_writes_fresh_results(tmp_path, monkeypatch):
     conn = RecordingConn()
     monkeypatch.setattr(bvt.db, "connect", contextlib.contextmanager(lambda: (yield conn)))
     write_target(tmp_path, RESULTS, NODES)
-    earlier = datetime(2026, 11, 26, 16, 40, tzinfo=timezone.utc)
+    earlier = datetime(2026, 11, 26, 16, 40, tzinfo=UTC)
     assert rep.record_latest(started_after=earlier, target=tmp_path) == 4
     assert len(conn.rows) == 4
 
@@ -165,7 +165,7 @@ def test_summarize_counts_statuses_and_anomalies(tmp_path):
 
 
 def test_render_markdown_lists_problems_worst_first(tmp_path):
-    md = rep.render_markdown(_tests(tmp_path), ANOMALIES, datetime(2026, 11, 26, 16, 45, tzinfo=timezone.utc),
+    md = rep.render_markdown(_tests(tmp_path), ANOMALIES, datetime(2026, 11, 26, 16, 45, tzinfo=UTC),
                              "test")
     assert md.startswith("# dbt test raporu")
     assert "2026-11-26 19:45 (Europe/Istanbul)" in md
@@ -180,16 +180,16 @@ def test_render_markdown_lists_problems_worst_first(tmp_path):
 
 def test_render_markdown_clean_and_missing_anomalies():
     passing = [rep.TestResult("test.bvt.x", "x", "not_null", "m", "c", "error", "pass", 0, None, 0.1)]
-    md = rep.render_markdown(passing, [], datetime(2026, 11, 26, tzinfo=timezone.utc), "test")
+    md = rep.render_markdown(passing, [], datetime(2026, 11, 26, tzinfo=UTC), "test")
     assert "**Durum: TEMİZ" in md and md.count("Yok.") == 2
-    md = rep.render_markdown([], None, datetime(2026, 11, 26, tzinfo=timezone.utc), "test")
+    md = rep.render_markdown([], None, datetime(2026, 11, 26, tzinfo=UTC), "test")
     assert "VERİ YOK" in md and "okunamadı" in md
 
 
 def test_render_markdown_escapes_and_truncates_messages():
     long = "a|b " + "x" * 500
     t = rep.TestResult("test.bvt.y", "y", "singular", None, None, "error", "fail", 1, long, None)
-    row = next(line for line in rep.render_markdown([t], [], datetime.now(timezone.utc), "s").splitlines()
+    row = next(line for line in rep.render_markdown([t], [], datetime.now(UTC), "s").splitlines()
                if line.startswith("| fail | y "))
     assert "a\\|b" in row and row.endswith("… |")
     assert len(row) < rep.MESSAGE_MAX_CHARS + 100
@@ -197,7 +197,7 @@ def test_render_markdown_escapes_and_truncates_messages():
 
 def test_warn_or_error_anomaly_gives_warning_status():
     passing = [rep.TestResult("test.bvt.x", "x", "not_null", "m", "c", "error", "pass", 0, None, 0.1)]
-    md = rep.render_markdown(passing, ANOMALIES[:1], datetime.now(timezone.utc), "s")
+    md = rep.render_markdown(passing, ANOMALIES[:1], datetime.now(UTC), "s")
     assert "**Durum: UYARI" in md
 
 
@@ -230,7 +230,7 @@ def test_daily_report_writes_markdown_and_json(tmp_path, monkeypatch):
 
     conn = ReportConn(_tests(tmp_path), ANOMALIES)
     monkeypatch.setattr(bvt.db, "connect", contextlib.contextmanager(lambda: (yield conn)))
-    now = datetime(2026, 11, 26, 17, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 11, 26, 17, 0, tzinfo=UTC)
     out = tmp_path / "report"
     summary = rep.daily_report(hours=6, anomaly_days=30, out_dir=out, now=now)
     assert conn.params == [(now - timedelta(hours=6),), (date(2026, 10, 27),)]

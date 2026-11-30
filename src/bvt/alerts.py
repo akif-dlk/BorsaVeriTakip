@@ -43,7 +43,7 @@ import ssl
 import sys
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from email.message import EmailMessage
 from typing import Protocol
 
@@ -474,7 +474,7 @@ def check_and_alert(run_end: datetime | date | None = None, notifiers: list[Noti
     from bvt.db import connect
     from bvt.pipeline import MARKET_TZ, market_date
 
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
     ref = market_date(run_end if run_end is not None else now.astimezone(MARKET_TZ))
     with connect() as conn:
         problems = collect_problems(conn, ref, now)
@@ -520,7 +520,7 @@ def task_failure_callback(context: Mapping) -> None:
     try:
         alert = failure_alert(context)
         log.error("%s", alert.text())
-        send_with_dedup(alert, notifiers_from_env(), datetime.now(timezone.utc), cooldown_hours())
+        send_with_dedup(alert, notifiers_from_env(), datetime.now(UTC), cooldown_hours())
     except Exception:  # noqa: BLE001 - geri çağırmadaki hata Airflow'da görünmez ve başka bir şeyi düzeltmez
         log.exception("Görev hatası alarmı gönderilemedi")
 

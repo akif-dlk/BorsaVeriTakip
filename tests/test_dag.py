@@ -8,7 +8,7 @@ fonksiyonunun `bvt.pipeline`'a doğru argümanlarla gittiği doğrulanır. Gerç
 import importlib.util
 import sys
 import types
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -99,7 +99,7 @@ def test_gap_check_callable(dag_module, monkeypatch):
     seen = {}
     monkeypatch.setattr(pipeline, "check_gaps", lambda run_end: seen.setdefault("end", run_end) and {"ok": 1})
     gap = next(t for t in dag_module.dag.tasks if t.task_id == "check_gaps")
-    end = datetime(2026, 11, 18, 16, 30, tzinfo=timezone.utc)
+    end = datetime(2026, 11, 18, 16, 30, tzinfo=UTC)
     assert gap.python_callable(data_interval_end=end, ti=object()) == {"ok": 1}
     assert seen["end"] == end
 
@@ -112,7 +112,7 @@ def test_task_callable_uses_data_interval_end(dag_module, monkeypatch):
         return {"rows": 1}
 
     monkeypatch.setattr(pipeline, "run_daily", fake_run_daily)
-    end = datetime(2026, 11, 18, 16, 30, tzinfo=timezone.utc)
+    end = datetime(2026, 11, 18, 16, 30, tzinfo=UTC)
     task = dag_module.dag.tasks[0]
     # Airflow bağlamı anahtar kelime argümanları olarak geçirir; fazlası **context ile yutulur.
     assert task.python_callable(**task.op_kwargs, data_interval_end=end, ti=object(), ds="2026-11-18") == {"rows": 1}
@@ -175,7 +175,7 @@ def test_check_alerts_callable_uses_data_interval_end(dag_module, monkeypatch):
     seen = {}
     monkeypatch.setattr(alerts, "check_and_alert", lambda run_end: seen.setdefault("end", run_end) and {"ok": 1})
     task = next(t for t in dag_module.dag.tasks if t.task_id == "check_alerts")
-    end = datetime(2026, 11, 27, 16, 30, tzinfo=timezone.utc)
+    end = datetime(2026, 11, 27, 16, 30, tzinfo=UTC)
     assert task.python_callable(data_interval_end=end, ti=object()) == {"ok": 1}
     assert seen["end"] == end
 

@@ -76,7 +76,7 @@ def _instrument_anomalies(group: pd.DataFrame) -> list[dict]:
 
     rows: list[dict] = []
     for i, row in g.iterrows():
-        def add(kind: str, metric, threshold) -> None:
+        def add(kind: str, metric, threshold, row=row, i=i) -> None:  # döngü değişkenleri bağlanır
             rows.append({
                 "instrument_code": row["instrument_code"],
                 "price_date": row["price_date"],
