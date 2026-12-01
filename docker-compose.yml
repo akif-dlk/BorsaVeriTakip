@@ -150,6 +150,83 @@ services:
       airflow-init:
         condition: service_completed_successfully
 
+  # Kafka uyumlu tek düğümlü Redpanda (geliştirme). İç dinleyici 9092 (konteynerler), dış 19092 (host).
+  # Opsiyonel profil: docker compose --profile streaming up -d
+  redpanda:
+    image: redpandadata/redpanda:v24.2.7
+    container_name: bvt-redpanda
+    restart: unless-stopped
+    profiles: ["streaming"]
+    command:
+      - redpanda
+      - start
+      - --mode=dev-container
+      - --smp=1
+      - --memory=512M
+      - --kafka-addr=internal://0.0.0.0:9092,external://0.0.0.0:19092
+      - --advertise-kafka-addr=internal://redpanda:9092,external://localhost:${REDPANDA_PORT:-19092}
+    ports:
+      - "${REDPANDA_PORT:-19092}:19092"
+    volumes:
+      - redpanda-data:/var/lib/redpanda/data
+    healthcheck:
+      test: ["CMD-SHELL", "rpk cluster health | grep -q 'Healthy:.*true'"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+
+  # Tek seferlik: fiyat konusunu oluşturur (3 bölüm, anahtar = sembol; 1 gün saklama)
+  redpanda-init:
+    image: redpandadata/redpanda:v24.2.7
+    container_name: bvt-redpanda-init
+    profiles: ["streaming"]
+    restart: "no"
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - rpk topic create "$${KAFKA_TOPIC}" --brokers redpanda:9092 --partitions 3 --replicas 1 --topic-config retention.ms=86400000 || true
+    environment:
+      KAFKA_TOPIC: ${KAFKA_TOPIC:-bvt.prices.intraday}
+    depends_on:
+      redpanda:
+        condition: service_healthy
+
+  redpanda-console:
+    image: redpandadata/console:v2.7.2
+    container_name: bvt-redpanda-console
+    restart: unless-stopped
+    profiles: ["streaming"]
+    environment:
+      KAFKA_BROKERS: redpanda:9092
+    ports:
+      - "${REDPANDA_CONSOLE_PORT:-8081}:8080"
+    depends_on:
+      redpanda:
+        condition: service_healthy
+
+  # Dakikalık fiyat producer'ı (STREAM_MODE=yfinance | simulate)
+  price-producer:
+    build:
+      context: .
+      dockerfile: streaming/Dockerfile
+    image: bvt-streaming:latest
+    container_name: bvt-price-producer
+    restart: unless-stopped
+    profiles: ["streaming"]
+    command: ["python", "-m", "bvt.stream_producer"]
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: redpanda:9092
+      KAFKA_TOPIC: ${KAFKA_TOPIC:-bvt.prices.intraday}
+      STREAM_MODE: ${STREAM_MODE:-yfinance}
+      STREAM_INTERVAL_SECONDS: ${STREAM_INTERVAL_SECONDS:-60}
+      BVT_LOG_LEVEL: ${BVT_LOG_LEVEL:-INFO}
+      BVT_LOG_FORMAT: ${BVT_LOG_FORMAT:-text}
+      TZ: Europe/Istanbul
+    depends_on:
+      redpanda-init:
+        condition: service_completed_successfully
+
 volumes:
   pgdata:
   airflow-pgdata:
+  redpanda-data:

@@ -19,7 +19,7 @@
 - [x] Gün 14: Refactor (`fetch_common`), ruff lint kuralları, birim testleri
 
 ## Hafta 3: Streaming, API, UI
-- [ ] Gün 15: Redpanda + producer
+- [x] Gün 15: Redpanda + producer → `stream_producer.py`, `streaming` compose profili
 - [ ] Gün 16: Consumer → `intraday_prices`, pencere ortalaması
 - [ ] Gün 17: FastAPI `/prices`, `/indicators`, `/correlations`
 - [ ] Gün 18: Streamlit grafikleri

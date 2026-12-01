@@ -45,6 +45,15 @@ flowchart LR
 | `streaming` | Dakikalık fiyatlar ve pencere ortalamaları | Kafka consumer |
 | `ops` | `pipeline_runs` (çalışma kayıtları + tetikleyici), `data_gaps` (tatil / eksik gün raporu), `dbt_test_results` (dbt test sonuçları) | Python çekiciler, Airflow |
 
+## Streaming
+
+- `bvt.stream_producer` her dakika tüm enstrümanların son fiyatını tek toplu yfinance isteğiyle çeker (ya da
+  `simulate` modunda üretir) ve Redpanda'daki `bvt.prices.intraday` konusuna JSON yazar; anahtar sembol olduğundan
+  aynı enstrümanın mesajları aynı bölümde ve sırayla kalır. Producer idempotent ve `acks=all`'dır.
+- Geçici kaynak hatası o dakikayı atlar; art arda 5 hatada süreç çıkar (Docker `restart` yeniden başlatır).
+- Gram altın akışta yoktur (türev); tüketici ons × USDTRY / 31.1034768 ile hesaplayabilir.
+- Tüketici ve `streaming.intraday_prices` tablosu Gün 16'dadır.
+
 ## Geçmiş yükleme ve boşluklar
 
 - `bvt.backfill` aralığı 365 günlük parçalara böler, parçalar arasında bekler, her parçayı ayrı çalışma
