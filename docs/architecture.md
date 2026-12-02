@@ -52,7 +52,12 @@ flowchart LR
   aynı enstrümanın mesajları aynı bölümde ve sırayla kalır. Producer idempotent ve `acks=all`'dır.
 - Geçici kaynak hatası o dakikayı atlar; art arda 5 hatada süreç çıkar (Docker `restart` yeniden başlatır).
 - Gram altın akışta yoktur (türev); tüketici ons × USDTRY / 31.1034768 ile hesaplayabilir.
-- Tüketici ve `streaming.intraday_prices` tablosu Gün 16'dadır.
+- `bvt.stream_consumer` mesajları doğrulayıp `streaming.intraday_prices`'a yazar (PK `symbol, ts, source`). Teslim
+  at-least-once: Kafka offset'i yalnızca DB commit'inden sonra işlenir, tekrar gelen mesaj `ON CONFLICT DO NOTHING`
+  ile çoğalmaz; bozuk mesaj atlanır ve loglanır.
+- Pencere bazlı hareketli ortalama `streaming.intraday_moving_avg` görünümündedir (son 5 ve 15 dakika, süre bazlı
+  `RANGE` penceresi; sembol ve kaynak başına). `streaming.latest_intraday` her sembolün son fiyatını ve ortalamalarını
+  verir (Gün 19 canlı panel).
 
 ## Geçmiş yükleme ve boşluklar
 

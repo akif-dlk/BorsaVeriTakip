@@ -248,7 +248,7 @@ PYTHONPATH=src python -m bvt.dbt_runner source freshness                        
 docker compose exec airflow-scheduler python -m bvt.dbt_runner build             # konteyner içinde
 ```
 
-## Streaming: Redpanda + fiyat producer'ı
+## Streaming: Redpanda + producer + consumer
 
 Kafka uyumlu tek düğümlü Redpanda ve dakikalık fiyat producer'ı opsiyonel `streaming` profilindedir
 (batch yığınını etkilemez):
@@ -263,11 +263,21 @@ docker compose exec redpanda rpk topic consume bvt.prices.intraday -n 5
 - Konu `bvt.prices.intraday` (3 bölüm, anahtar = sembol, 1 gün saklama). Mesaj: `{symbol, kind, price, currency, ts, source}`.
 - `STREAM_MODE=yfinance` (varsayılan): tüm semboller tek toplu istekle, **dakikada en fazla 1 istek** (aralık < 60 sn reddedilir).
   `STREAM_MODE=simulate`: rastgele yürüyüşle sahte fiyat; piyasa kapalıyken/çevrimdışı geliştirmede kullanılır.
+- `price-consumer` konuyu `streaming.intraday_prices` tablosuna yazar; 5/15 dk hareketli ortalamalar
+  `streaming.intraday_moving_avg` görünümündedir. Mevcut bir veritabanında yeni tabloyu eklemek için:
+  `docker compose exec airflow-scheduler python -m bvt.db --init`.
+
+```bash
+docker compose logs -f price-consumer
+docker compose exec postgres psql -U bvt -d borsa -c "select symbol, ts, price, ma_5m, ma_15m from streaming.latest_intraday"
+```
+
 - Host'tan çalıştırma (broker `localhost:19092`):
 
 ```bash
 PYTHONPATH=src python -m bvt.stream_producer --mode simulate --interval 5
 PYTHONPATH=src python -m bvt.stream_producer --mode simulate --iterations 1 --dry-run   # Kafka'ya yazmadan yazdır
+PYTHONPATH=src python -m bvt.stream_consumer --max-messages 100                          # 100 mesaj tüket ve çık
 ```
 
 ## Belgeler
@@ -280,11 +290,11 @@ PYTHONPATH=src python -m bvt.stream_producer --mode simulate --iterations 1 --dr
 
 ```
 ├── docker-compose.yml   # servisler: PostgreSQL, Airflow (webserver, scheduler, init, metadata DB)
-├── streaming/           # Dockerfile: producer (ve Gün 16 consumer) imajı; servisler `streaming` profilinde
+├── streaming/           # Dockerfile: producer ve consumer imajı; servisler `streaming` profilinde
 ├── airflow/             # Dockerfile (Airflow + proje bağımlılıkları + ayrı dbt ortamı), dags/
 ├── dbt/                 # dbt projesi: models/staging (stg_*), models/marts (dim_*, fact_*, mart_*), seeds, makrolar, generic + singular testler
 ├── sql/init/            # ilk açılışta çalışan şema betikleri
-├── src/bvt/             # Python paketi: config, db, raw_loader, çekiciler, pipeline, backfill, gaps, retry, dbt_runner, dbt_report, indicators, returns, anomalies, alerts
+├── src/bvt/             # Python paketi: config, db, raw_loader, çekiciler, pipeline, backfill, gaps, retry, stream_producer, stream_consumer, dbt_runner, dbt_report, indicators, returns, anomalies, alerts
 ├── docs/                # mimari, kaynaklar, yol haritası
 └── tests/
 ```

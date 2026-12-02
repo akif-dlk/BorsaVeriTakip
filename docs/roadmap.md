@@ -20,7 +20,7 @@
 
 ## Hafta 3: Streaming, API, UI
 - [x] Gün 15: Redpanda + producer → `stream_producer.py`, `streaming` compose profili
-- [ ] Gün 16: Consumer → `intraday_prices`, pencere ortalaması
+- [x] Gün 16: Consumer → `intraday_prices`, pencere ortalaması
 - [ ] Gün 17: FastAPI `/prices`, `/indicators`, `/correlations`
 - [ ] Gün 18: Streamlit grafikleri
 - [ ] Gün 19: Gösterge katmanları, ısı haritası, canlı panel, sağlık durumu

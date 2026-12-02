@@ -226,6 +226,30 @@ services:
       redpanda-init:
         condition: service_completed_successfully
 
+  # Fiyat konusunu streaming.intraday_prices tablosuna yazan consumer (at-least-once, kopyalar çoğalmaz)
+  price-consumer:
+    image: bvt-streaming:latest
+    container_name: bvt-price-consumer
+    restart: unless-stopped
+    profiles: ["streaming"]
+    command: ["python", "-m", "bvt.stream_consumer"]
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: redpanda:9092
+      KAFKA_TOPIC: ${KAFKA_TOPIC:-bvt.prices.intraday}
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: ${POSTGRES_USER:-bvt}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-bvt}
+      POSTGRES_DB: ${POSTGRES_DB:-borsa}
+      BVT_LOG_LEVEL: ${BVT_LOG_LEVEL:-INFO}
+      BVT_LOG_FORMAT: ${BVT_LOG_FORMAT:-text}
+      TZ: Europe/Istanbul
+    depends_on:
+      redpanda-init:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+
 volumes:
   pgdata:
   airflow-pgdata:
