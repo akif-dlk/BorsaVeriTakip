@@ -250,6 +250,36 @@ services:
       postgres:
         condition: service_healthy
 
+  # REST API (Gün 17): marts.* tablolarını salt-okunur sunar. Önce dbt build çalıştırılmış olmalı.
+  # docker compose --profile api up -d api   →   http://localhost:8000/docs
+  api:
+    build:
+      context: .
+      dockerfile: api/Dockerfile
+    image: bvt-api:latest
+    container_name: bvt-api
+    restart: unless-stopped
+    profiles: ["api"]
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      POSTGRES_USER: ${POSTGRES_USER:-bvt}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-bvt}
+      POSTGRES_DB: ${POSTGRES_DB:-borsa}
+      BVT_LOG_LEVEL: ${BVT_LOG_LEVEL:-INFO}
+      TZ: Europe/Istanbul
+    ports:
+      - "${API_PORT:-8000}:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8000/health', timeout=4)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    depends_on:
+      postgres:
+        condition: service_healthy
+
 volumes:
   pgdata:
   airflow-pgdata:

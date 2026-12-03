@@ -280,6 +280,26 @@ PYTHONPATH=src python -m bvt.stream_producer --mode simulate --iterations 1 --dr
 PYTHONPATH=src python -m bvt.stream_consumer --max-messages 100                          # 100 mesaj tüket ve çık
 ```
 
+## REST API (FastAPI)
+
+dbt mart tablolarını salt-okunur JSON olarak sunar; Swagger arayüzü `/docs` altındadır.
+
+```bash
+docker compose --profile api up -d --build api      # http://localhost:8000/docs  (önce dbt build çalışmış olmalı)
+# ya da yerelde: PYTHONPATH=src uvicorn bvt.api:app --reload
+```
+
+| Uç nokta | Açıklama |
+|---|---|
+| `GET /prices?instrument=THYAO&start=2024-01-01&end=2024-06-30&limit=500` | Günlük OHLCV (`fact_daily_prices`) |
+| `GET /indicators?instrument=THYAO` | SMA 20/50/200, EMA 12/26, RSI 14, 20g volatilite (`mart_indicators`) |
+| `GET /correlations?window=60` | Son günün tüm çift korelasyonları (ısı haritası); `instrument_a`/`instrument_b`/`start`/`end` ile süzülür, `window` = 60 veya 252 |
+| `GET /instruments?asset_class=stock` | İzlenen enstrümanlar |
+| `GET /health` | Veritabanı erişimi |
+
+Zaman serileri en son `limit` günü (varsayılan 500, en çok 5000) tarihe göre artan sırada döner. Bilinmeyen enstrüman 404,
+geçersiz parametre 422, veritabanı yoksa 503 verir. Bağlantılar salt-okunur açılır; sorgular parametrelidir.
+
 ## Belgeler
 
 - [Mimari](docs/architecture.md)
@@ -290,11 +310,12 @@ PYTHONPATH=src python -m bvt.stream_consumer --max-messages 100                 
 
 ```
 ├── docker-compose.yml   # servisler: PostgreSQL, Airflow (webserver, scheduler, init, metadata DB)
+├── api/                 # Dockerfile: REST API imajı (`api` profili)
 ├── streaming/           # Dockerfile: producer ve consumer imajı; servisler `streaming` profilinde
 ├── airflow/             # Dockerfile (Airflow + proje bağımlılıkları + ayrı dbt ortamı), dags/
 ├── dbt/                 # dbt projesi: models/staging (stg_*), models/marts (dim_*, fact_*, mart_*), seeds, makrolar, generic + singular testler
 ├── sql/init/            # ilk açılışta çalışan şema betikleri
-├── src/bvt/             # Python paketi: config, db, raw_loader, çekiciler, pipeline, backfill, gaps, retry, stream_producer, stream_consumer, dbt_runner, dbt_report, indicators, returns, anomalies, alerts
+├── src/bvt/             # Python paketi: config, db, raw_loader, çekiciler, pipeline, backfill, gaps, retry, stream_producer, stream_consumer, api, dbt_runner, dbt_report, indicators, returns, anomalies, alerts
 ├── docs/                # mimari, kaynaklar, yol haritası
 └── tests/
 ```
