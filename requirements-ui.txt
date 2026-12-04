@@ -1,0 +1,9 @@
+# Streamlit arayüzü (bvt.dashboard) çalışma zamanı bağımlılıkları. Arayüz veritabanına bağlanmaz, API'yi kullanır.
+# streamlit 1.45 seçildi: daha yeni sürümler starlette>=0.46 ister ve fastapi 0.115 (starlette<0.42) ile aynı
+# ortamda (requirements-dev.txt) çakışır. pyarrow 18: numpy 1.26 ile uyumlu son büyük sürüm.
+streamlit==1.45.1
+plotly==7.2.0
+pandas==2.2.3
+numpy==1.26.4
+pyarrow==18.1.0
+requests==2.32.3

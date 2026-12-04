@@ -59,6 +59,17 @@ flowchart LR
   `RANGE` penceresi; sembol ve kaynak başına). `streaming.latest_intraday` her sembolün son fiyatını ve ortalamalarını
   verir (Gün 19 canlı panel).
 
+## Sunum: API ve arayüz
+
+- `bvt.api` (FastAPI) `marts.*` tablolarını salt-okunur, parametreli sorgularla sunar; arayüz veritabanına
+  doğrudan bağlanmaz, yalnızca API'yi kullanır (tek erişim noktası, tek doğrulama yeri).
+- `bvt.dashboard` (Streamlit): `client` (API istemcisi; ağ hatası/5xx'te kısa üstel bekleme, 4xx hemen kullanıcıya
+  mesaj), `charts` (Streamlit'ten bağımsız, test edilen tarih aralığı/özet/Plotly şekilleri) ve `app` (sayfa).
+  Sekmeler varlık sınıfına göre: Döviz (`fx`), Altın (`gold`), Hisse (`stock` + `index`). Mum grafiği düzeltilmemiş
+  OHLC, çizgi ve karşılaştırma `adj_close` kullanır; OHLC'si olmayan enstrümanda çizgiye düşülür. Karşılaştırma
+  serileri ortak ilk günde 100'e eşitler (farklı takvimler: BIST tatili, ABD vadeli altın). API yanıtları 5 dk
+  önbellekte tutulur (günlük veri).
+
 ## Geçmiş yükleme ve boşluklar
 
 - `bvt.backfill` aralığı 365 günlük parçalara böler, parçalar arasında bekler, her parçayı ayrı çalışma

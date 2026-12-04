@@ -10,7 +10,7 @@ Python + PostgreSQL + Airflow + dbt + Kafka + FastAPI + Streamlit, hepsi Docker 
 ```bash
 cp .env.example .env
 docker compose up -d postgres
-pip install -r requirements-dev.txt   # çalışma zamanı + test bağımlılıkları
+pip install -r requirements-dev.txt   # çalışma zamanı (çekiciler, API, arayüz) + test bağımlılıkları
 PYTHONPATH=src python -m bvt.db --init   # bağlantıyı test eder, sql/init şemalarını uygular
 ```
 
@@ -300,6 +300,23 @@ docker compose --profile api up -d --build api      # http://localhost:8000/docs
 Zaman serileri en son `limit` günü (varsayılan 500, en çok 5000) tarihe göre artan sırada döner. Bilinmeyen enstrüman 404,
 geçersiz parametre 422, veritabanı yoksa 503 verir. Bağlantılar salt-okunur açılır; sorgular parametrelidir.
 
+## Arayüz (Streamlit)
+
+Veriyi REST API'den alan, döviz / altın / hisse sekmeli grafik arayüzü (`src/bvt/dashboard/`):
+
+- Enstrüman seçici (Hisse sekmesinde BIST 100 endeksi de var), tarih aralığı ön ayarları (1A, 3A, 6A, YB, 1Y, 3Y,
+  5Y, Tümü) veya özel tarih aralığı.
+- **Mum** grafiği (düzeltilmemiş OHLC, hisse/endekste hacim paneli) ya da **çizgi** (düzeltilmiş kapanış).
+- Son fiyat, günlük değişim, dönem getirisi, dönem yüksek/düşük metrikleri; veri tablosu ve CSV indirme.
+- Diğer enstrümanlarla karşılaştırma (ortak ilk gün = 100), ör. THYAO vs USDTRY vs gram altın.
+
+```bash
+docker compose --profile ui up -d --build     # API + arayüz: http://localhost:8501  (önce dbt build çalışmış olmalı)
+# ya da yerelde (API http://localhost:8000'de çalışırken):
+PYTHONPATH=src streamlit run src/bvt/dashboard/app.py
+BVT_API_URL=http://baska-sunucu:8000 PYTHONPATH=src streamlit run src/bvt/dashboard/app.py
+```
+
 ## Belgeler
 
 - [Mimari](docs/architecture.md)
@@ -311,11 +328,12 @@ geçersiz parametre 422, veritabanı yoksa 503 verir. Bağlantılar salt-okunur 
 ```
 ├── docker-compose.yml   # servisler: PostgreSQL, Airflow (webserver, scheduler, init, metadata DB)
 ├── api/                 # Dockerfile: REST API imajı (`api` profili)
+├── ui/                  # Dockerfile: Streamlit arayüz imajı (`ui` profili)
 ├── streaming/           # Dockerfile: producer ve consumer imajı; servisler `streaming` profilinde
 ├── airflow/             # Dockerfile (Airflow + proje bağımlılıkları + ayrı dbt ortamı), dags/
 ├── dbt/                 # dbt projesi: models/staging (stg_*), models/marts (dim_*, fact_*, mart_*), seeds, makrolar, generic + singular testler
 ├── sql/init/            # ilk açılışta çalışan şema betikleri
-├── src/bvt/             # Python paketi: config, db, raw_loader, çekiciler, pipeline, backfill, gaps, retry, stream_producer, stream_consumer, api, dbt_runner, dbt_report, indicators, returns, anomalies, alerts
+├── src/bvt/             # Python paketi: config, db, raw_loader, çekiciler, pipeline, backfill, gaps, retry, stream_producer, stream_consumer, api, dashboard/ (Streamlit), dbt_runner, dbt_report, indicators, returns, anomalies, alerts
 ├── docs/                # mimari, kaynaklar, yol haritası
 └── tests/
 ```

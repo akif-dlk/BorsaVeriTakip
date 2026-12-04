@@ -1,6 +1,7 @@
 # Geliştirme ve test bağımlılıkları (çalışma zamanı: requirements.txt, dbt: requirements-dbt.txt)
 -r requirements.txt
 -r requirements-api.txt
+-r requirements-ui.txt
 httpx==0.28.1  # FastAPI TestClient
 pytest==9.2.0
 PyYAML==6.0.2
