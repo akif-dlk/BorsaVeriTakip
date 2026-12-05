@@ -132,4 +132,5 @@ def test_db_unreachable_gives_503(monkeypatch):
 
 def test_openapi_lists_endpoints():
     paths = TestClient(api.app).get("/openapi.json").json()["paths"]
-    assert {"/prices", "/indicators", "/correlations", "/instruments", "/health"} <= set(paths)
+    assert {"/prices", "/indicators", "/correlations", "/instruments", "/health", "/intraday", "/intraday/latest",
+            "/pipeline/health"} <= set(paths)

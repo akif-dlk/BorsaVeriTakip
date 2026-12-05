@@ -23,5 +23,5 @@
 - [x] Gün 16: Consumer → `intraday_prices`, pencere ortalaması
 - [x] Gün 17: FastAPI `/prices`, `/indicators`, `/correlations`, Swagger → `api.py`, `api` compose profili
 - [x] Gün 18: Streamlit grafikleri → `bvt.dashboard` (mum/çizgi, sekmeler, karşılaştırma), `ui` compose profili
-- [ ] Gün 19: Gösterge katmanları, ısı haritası, canlı panel, sağlık durumu
+- [x] Gün 19: Gösterge katmanları (SMA/EMA, RSI), korelasyon ısı haritası, canlı akış paneli, sağlık durumu → `/intraday`, `/pipeline/health`
 - [ ] Gün 20: GitHub Actions CI, README, diyagram, demo

@@ -295,10 +295,15 @@ docker compose --profile api up -d --build api      # http://localhost:8000/docs
 | `GET /indicators?instrument=THYAO` | SMA 20/50/200, EMA 12/26, RSI 14, 20g volatilite (`mart_indicators`) |
 | `GET /correlations?window=60` | Son günün tüm çift korelasyonları (ısı haritası); `instrument_a`/`instrument_b`/`start`/`end` ile süzülür, `window` = 60 veya 252 |
 | `GET /instruments?asset_class=stock` | İzlenen enstrümanlar |
+| `GET /intraday/latest?source=simulated` | Canlı akış: sembol başına son dakikalık fiyat ve 5/15 dk ortalamalar |
+| `GET /intraday?symbol=USDTRY&minutes=120` | Bir sembolün son N dakikalık akışı (pencere sembolün son fiyatına göre) |
+| `GET /pipeline/health` | Pipeline sağlığı: bayat veri, başarısız dbt testi, eksik gün, anomali, kaynak başına son çalışma, son alarmlar, akış gecikmesi; `status` = ok / warn / error |
 | `GET /health` | Veritabanı erişimi |
 
 Zaman serileri en son `limit` günü (varsayılan 500, en çok 5000) tarihe göre artan sırada döner. Bilinmeyen enstrüman 404,
 geçersiz parametre 422, veritabanı yoksa 503 verir. Bağlantılar salt-okunur açılır; sorgular parametrelidir.
+Akış şeması/ops tabloları henüz yoksa ilgili uç noktalar hata yerine boş sonuç döner. `/pipeline/health` günlük alarm
+göreviyle (`bvt.alerts`) aynı kontrolleri çalıştırır ama bildirim göndermez.
 
 ## Arayüz (Streamlit)
 
@@ -309,6 +314,14 @@ Veriyi REST API'den alan, döviz / altın / hisse sekmeli grafik arayüzü (`src
 - **Mum** grafiği (düzeltilmemiş OHLC, hisse/endekste hacim paneli) ya da **çizgi** (düzeltilmiş kapanış).
 - Son fiyat, günlük değişim, dönem getirisi, dönem yüksek/düşük metrikleri; veri tablosu ve CSV indirme.
 - Diğer enstrümanlarla karşılaştırma (ortak ilk gün = 100), ör. THYAO vs USDTRY vs gram altın.
+- **Gösterge katmanları**: SMA 20/50/200 ve EMA 12/26 fiyatın üzerine, RSI 14 alt panelde (30/70 çizgileri).
+  Göstergeler düzeltilmiş kapanıştan hesaplanır; mum grafiğinde günün `close / adj_close` oranıyla ölçeklenir.
+- **Korelasyon** sekmesi: 60 / 252 günlük korelasyon ısı haritası (döviz, altın, endeks, hisse blokları) ve en
+  güçlü ilişkiler.
+- **Canlı akış** sekmesi: sembol başına son fiyat, 5/15 dk ortalamalar ve sapma; seçilen sembolün dakikalık grafiği.
+  Panel 60 sn'de bir kendiliğinden yenilenir (`st.fragment`); akış için `--profile streaming` çalışmalı.
+- **Sağlık** sekmesi: genel durum, sorun listesi, kaynak başına son çalışma (süre, satır, hata), son alarmlar;
+  kenar çubuğunda pipeline durum rozeti.
 
 ```bash
 docker compose --profile ui up -d --build     # API + arayüz: http://localhost:8501  (önce dbt build çalışmış olmalı)

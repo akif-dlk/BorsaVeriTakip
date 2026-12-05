@@ -230,10 +230,20 @@ def test_app_renders_with_fake_api(monkeypatch):
     monkeypatch.setattr(ApiClient, "instruments", lambda self, asset_class=None: instruments)
     monkeypatch.setattr(ApiClient, "prices", lambda self, code, start=None, end=None, limit=5000: prices)
     monkeypatch.setattr(ApiClient, "health", lambda self: True)
+    # Gün 19 sekmeleri/katmanları: veri yokken de sayfa hatasız çizilmeli
+    monkeypatch.setattr(ApiClient, "indicators", lambda self, code, start=None, end=None, limit=5000:
+                        to_frame([], ["price_date", "rsi_14"]))
+    monkeypatch.setattr(ApiClient, "correlations", lambda self, window=60: pd.DataFrame(
+        columns=["instrument_a", "instrument_b", "asset_class_a", "asset_class_b", "price_date", "correlation"]))
+    monkeypatch.setattr(ApiClient, "intraday_latest", lambda self, source=None: pd.DataFrame(
+        columns=["symbol", "source", "ts", "kind", "price", "currency", "ma_5m", "ma_15m", "n_15m"]))
+    monkeypatch.setattr(ApiClient, "pipeline_health", lambda self: {
+                        "status": "ok", "checked_at": "2024-01-03T10:00:00Z",
+                        "problems": [], "last_runs": [], "recent_alerts": [], "stream": {}})
 
     at = testing.AppTest.from_file(str(APP), default_timeout=30).run()
     assert not at.exception
-    assert [t.label for t in at.tabs] == list(charts.TABS)
+    assert [t.label for t in at.tabs][:len(charts.TABS)] == list(charts.TABS)
     assert at.selectbox[0].value == "USDTRY"
     assert len(at.metric) >= 5
 

@@ -69,6 +69,12 @@ flowchart LR
   OHLC, çizgi ve karşılaştırma `adj_close` kullanır; OHLC'si olmayan enstrümanda çizgiye düşülür. Karşılaştırma
   serileri ortak ilk günde 100'e eşitler (farklı takvimler: BIST tatili, ABD vadeli altın). API yanıtları 5 dk
   önbellekte tutulur (günlük veri).
+- Gün 19: göstergeler (`/indicators`) fiyatın üzerine katman olarak çizilir; `adj_close` tabanlı SMA/EMA mum
+  grafiğinde aynı günün `close / adj_close` oranıyla ölçeklenir (temettü sonrası eski mumlarla hizalı). Korelasyon
+  ısı haritası `/correlations`'ın tek yönlü çiftlerinden simetrik matris kurar. Canlı panel `/intraday*`
+  (`streaming.latest_intraday`, `intraday_moving_avg`) kullanır, 30 sn önbellek + 60 sn'lik `st.fragment` yenilemesi.
+  Sağlık sekmesi `/pipeline/health`'i gösterir: `bvt.alerts.collect_problems` (bayat veri, dbt testleri, eksik gün,
+  anomali) + `ops.pipeline_runs`'ta kaynak başına son çalışma + `ops.alerts` geçmişi + akış gecikmesi.
 
 ## Geçmiş yükleme ve boşluklar
 

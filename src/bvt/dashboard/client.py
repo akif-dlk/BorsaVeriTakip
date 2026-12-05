@@ -21,6 +21,11 @@ MAX_LIMIT = 5000  # bvt.api.MAX_LIMIT ile aynı
 
 PRICE_COLUMNS = ["instrument_code", "price_date", "asset_class", "currency", "source", "open", "high", "low",
                  "close", "adj_close", "volume", "has_valid_ohlc"]
+INDICATOR_COLUMNS = ["instrument_code", "price_date", "asset_class", "adj_close", "sma_20", "sma_50", "sma_200",
+                     "ema_12", "ema_26", "rsi_14", "rsi_zone", "volatility_20d"]
+CORRELATION_COLUMNS = ["instrument_a", "instrument_b", "asset_class_a", "asset_class_b", "price_date", "window",
+                       "correlation"]
+INTRADAY_COLUMNS = ["symbol", "source", "ts", "kind", "price", "currency", "ma_5m", "ma_15m", "n_15m"]
 INSTRUMENT_COLUMNS = ["instrument_code", "instrument_name", "asset_class", "currency", "first_price_date",
                       "last_price_date"]
 
@@ -93,6 +98,35 @@ class ApiClient:
         rows = self.get_json("/prices", instrument=instrument, start=start, end=end, limit=limit)
         return to_frame(rows, PRICE_COLUMNS)
 
+    def indicators(self, instrument: str, start: date | None = None, end: date | None = None,
+                   limit: int = MAX_LIMIT) -> pd.DataFrame:
+        rows = self.get_json("/indicators", instrument=instrument, start=start, end=end, limit=limit)
+        return to_frame(rows, INDICATOR_COLUMNS)
+
+    def correlations(self, window: int = 60) -> pd.DataFrame:
+        """Son güne ait tüm çiftler (ısı haritası)."""
+        df = pd.DataFrame(self.get_json("/correlations", window=window, limit=MAX_LIMIT), columns=CORRELATION_COLUMNS)
+        df["price_date"] = pd.to_datetime(df["price_date"])
+        df["correlation"] = pd.to_numeric(df["correlation"], errors="coerce").astype(float)
+        return df
+
+    def intraday_latest(self, source: str | None = None) -> pd.DataFrame:
+        return _intraday_frame(self.get_json("/intraday/latest", source=source))
+
+    def intraday(self, symbol: str, minutes: int = 120, source: str | None = None) -> pd.DataFrame:
+        return _intraday_frame(self.get_json("/intraday", symbol=symbol, minutes=minutes, source=source))
+
+    def pipeline_health(self) -> dict:
+        return self.get_json("/pipeline/health")
+
+
+def _intraday_frame(rows: list[dict]) -> pd.DataFrame:
+    df = pd.DataFrame(rows, columns=INTRADAY_COLUMNS)
+    df["ts"] = pd.to_datetime(df["ts"], utc=True)
+    for col in ("price", "ma_5m", "ma_15m"):
+        df[col] = pd.to_numeric(df[col], errors="coerce").astype(float)
+    return df.sort_values(["ts", "symbol"]).reset_index(drop=True)
+
 
 def _detail(resp: requests.Response) -> str:
     try:
@@ -108,7 +142,8 @@ def to_frame(rows: list[dict], columns: list[str]) -> pd.DataFrame:
     """API satırlarını tarihe göre sıralı DataFrame'e çevirir (`price_date` → datetime64, sayılar → float)."""
     df = pd.DataFrame(rows, columns=columns)
     df["price_date"] = pd.to_datetime(df["price_date"])
-    for col in ("open", "high", "low", "close", "adj_close", "volume"):
+    for col in ("open", "high", "low", "close", "adj_close", "volume", "sma_20", "sma_50", "sma_200", "ema_12",
+                "ema_26", "rsi_14", "volatility_20d"):
         if col in df:
             df[col] = pd.to_numeric(df[col], errors="coerce").astype(float)
     return df.sort_values("price_date").reset_index(drop=True)

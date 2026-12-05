@@ -55,3 +55,16 @@ class FakeConn:
 @pytest.fixture
 def fake_conn():
     return FakeConn()
+
+
+@pytest.fixture(autouse=True)
+def _clear_streamlit_cache():
+    """`st.cache_data` süreç genelinde kalıcıdır: bir AppTest'in sahte API yanıtı diğerine sızmasın."""
+    try:
+        import streamlit as st
+    except ImportError:
+        yield
+        return
+    st.cache_data.clear()
+    yield
+    st.cache_data.clear()
